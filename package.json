@@ -1,0 +1,141 @@
+{
+  "name": "disinv",
+  "version": "0.0.0",
+  "description": "Invite tracker for discord.js v13 and v14 with pluggable storage (JSON, JSONC, JSONL, CSV, SQLite)",
+  "keywords": [
+    "discord",
+    "discord.js",
+    "invite",
+    "invite-tracker",
+    "tracker"
+  ],
+  "homepage": "https://github.com/betterlib/disinv#readme",
+  "bugs": {
+    "url": "https://github.com/betterlib/disinv/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/betterlib/disinv.git"
+  },
+  "license": "MIT OR Apache-2.0",
+  "author": "otoneko.",
+  "type": "module",
+  "main": "dist/index.cjs",
+  "module": "dist/index.mjs",
+  "types": "dist/index.d.mts",
+  "exports": {
+    ".": {
+      "types": {
+        "import": "./dist/index.d.mts",
+        "require": "./dist/index.d.cts"
+      },
+      "import": "./dist/index.mjs",
+      "require": "./dist/index.cjs"
+    },
+    "./stores/memory": {
+      "types": {
+        "import": "./dist/stores/memory.d.mts",
+        "require": "./dist/stores/memory.d.cts"
+      },
+      "import": "./dist/stores/memory.mjs",
+      "require": "./dist/stores/memory.cjs"
+    },
+    "./stores/json": {
+      "types": {
+        "import": "./dist/stores/json.d.mts",
+        "require": "./dist/stores/json.d.cts"
+      },
+      "import": "./dist/stores/json.mjs",
+      "require": "./dist/stores/json.cjs"
+    },
+    "./stores/jsonc": {
+      "types": {
+        "import": "./dist/stores/jsonc.d.mts",
+        "require": "./dist/stores/jsonc.d.cts"
+      },
+      "import": "./dist/stores/jsonc.mjs",
+      "require": "./dist/stores/jsonc.cjs"
+    },
+    "./stores/jsonl": {
+      "types": {
+        "import": "./dist/stores/jsonl.d.mts",
+        "require": "./dist/stores/jsonl.d.cts"
+      },
+      "import": "./dist/stores/jsonl.mjs",
+      "require": "./dist/stores/jsonl.cjs"
+    },
+    "./stores/csv": {
+      "types": {
+        "import": "./dist/stores/csv.d.mts",
+        "require": "./dist/stores/csv.d.cts"
+      },
+      "import": "./dist/stores/csv.mjs",
+      "require": "./dist/stores/csv.cjs"
+    },
+    "./stores/sqlite": {
+      "types": {
+        "import": "./dist/stores/sqlite.d.mts",
+        "require": "./dist/stores/sqlite.d.cts"
+      },
+      "import": "./dist/stores/sqlite.mjs",
+      "require": "./dist/stores/sqlite.cjs"
+    },
+    "./testing": {
+      "types": {
+        "import": "./dist/testing.d.mts",
+        "require": "./dist/testing.d.cts"
+      },
+      "import": "./dist/testing.mjs",
+      "require": "./dist/testing.cjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "typecheck": "tsc --noEmit",
+    "format": "biome format --write",
+    "format:check": "biome format",
+    "lint": "biome lint",
+    "lint:fix": "biome lint --write",
+    "check": "biome check --write",
+    "ci": "biome ci",
+    "prepublishOnly": "npm run build",
+    "test:template": "node --test scripts/release/next-version.test.js",
+    "release:version": "node scripts/release/next-version.js"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.8",
+    "@types/node": "^22.20.5",
+    "@vitest/coverage-v8": "^5.1.0",
+    "semver": "^7.8.6",
+    "tsdown": "^0.23.7",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.0",
+    "discord.js": "^14.28.1",
+    "discord-js-v13": "npm:discord.js@^13.17.1"
+  },
+  "sideEffects": false,
+  "bin": {
+    "disinv": "./dist/cli.mjs"
+  },
+  "dependencies": {
+    "jsonc-parser": "^3.3.1"
+  },
+  "peerDependencies": {
+    "discord.js": "^13.0.0 || ^14.0.0"
+  },
+  "peerDependenciesMeta": {
+    "discord.js": {
+      "optional": true
+    }
+  }
+}
