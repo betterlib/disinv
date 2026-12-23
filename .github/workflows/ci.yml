@@ -27,7 +27,9 @@ jobs:
       - env:
           PACKAGE_MANAGER: ${{ steps.install.outputs.manager }}
         run: bash scripts/check.sh
-      - env:
+      # tsdown needs Node >= 22.18 to run; the library itself supports Node 20.
+      - if: matrix.node-version != 20
+        env:
           PACKAGE_MANAGER: ${{ steps.install.outputs.manager }}
         run: '"$PACKAGE_MANAGER" run build'
       - if: matrix.node-version == 24
