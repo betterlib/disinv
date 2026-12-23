@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: [20, 22, 24]
+        node-version: [22, 24]  # dev tooling (tsdown, vitest) needs Node >= 22
     steps:
       - uses: actions/checkout@v7
         with:
@@ -27,12 +27,36 @@ jobs:
       - env:
           PACKAGE_MANAGER: ${{ steps.install.outputs.manager }}
         run: bash scripts/check.sh
-      # tsdown needs Node >= 22.18 to run; the library itself supports Node 20.
-      - if: matrix.node-version != 20
-        env:
+      - env:
           PACKAGE_MANAGER: ${{ steps.install.outputs.manager }}
         run: '"$PACKAGE_MANAGER" run build'
       - if: matrix.node-version == 24
         env:
           PACKAGE_MANAGER: ${{ steps.install.outputs.manager }}
         run: '"$PACKAGE_MANAGER" run test:template'
+      - if: matrix.node-version == 24
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist
+          if-no-files-found: error
+
+  node20-smoke:
+    # The library supports Node 20, but the dev tooling does not run there.
+    # Build on Node 24 and smoke-test the output on Node 20.
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          package-manager-cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - run: node -e "import('./dist/index.mjs').then(() => console.log('esm ok'))"
+      - run: node -e "require('./dist/index.cjs'); console.log('cjs ok')"

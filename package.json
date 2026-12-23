@@ -137,5 +137,10 @@
     "discord.js": {
       "optional": true
     }
+  },
+  "overrides": {
+    "vitest": {
+      "@types/node": "^20.19.43"
+    }
   }
 }

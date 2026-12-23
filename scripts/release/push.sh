@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-git config user.name 'github-actions[bot]'
-git config user.email 'github-actions[bot]@users.noreply.github.com'
+git config user.name 'betterlib-bot[bot]'
+git config user.email '371037393+betterlib-bot[bot]@users.noreply.github.com'
 git add -- package.json
 if git ls-files --error-unmatch package-lock.json >/dev/null 2>&1; then
   git add -- package-lock.json
