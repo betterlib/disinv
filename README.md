@@ -55,7 +55,7 @@ await tracker.start()
 await client.login(process.env.DISCORD_TOKEN)
 ```
 
-More examples are in [examples](./examples): [all kinds of joins](./examples/basic.ts), [leaderboard and activity](./examples/leaderboard.ts), [roles for milestones](./examples/milestone-roles.ts), [campaign labels](./examples/campaign-labels.ts), [sharding](./examples/sharding.ts), and stores for [Prisma](./examples/custom-stores/prisma.ts) and [Mongoose](./examples/custom-stores/mongoose.ts).
+More examples are in [examples](./examples): [all kinds of joins](./examples/basic.ts), [leaderboard and activity](./examples/leaderboard.ts), [roles for milestones](./examples/milestone-roles.ts), [campaign labels](./examples/campaign-labels.ts), [sharding](./examples/sharding.ts), and stores for [Prisma](./examples/custom-stores/prisma.ts), [Drizzle ORM](./examples/custom-stores/drizzle.ts) and [Mongoose](./examples/custom-stores/mongoose.ts).
 
 ## Intents and permissions
 
