@@ -67,7 +67,7 @@ More examples are in [examples](./examples): [all kinds of joins](./examples/bas
 | Permission | Needed for |
 | --- | --- |
 | Manage Server (Manage Guild) | Reading how often invites were used. Without it, every join is reported as `permissions`. |
-| Manage Channels | Hearing about new and deleted invites at once. Without it, joins with recent or single-use invites may stay unknown. |
+| Manage Channels | Hearing about new and deleted invites at once. It must not be denied in the channels that have invites. Without it, joins with recent or single-use invites may stay unknown. |
 | View Audit Log | Finding out who added a bot. Only with `fetchAuditLogs: true`. |
 
 The `GuildMember` partial is recommended. Without it, discord.js does not report members who leave when they are not in its cache, for example because they joined before the bot started.
@@ -88,6 +88,8 @@ The second argument of `guildMemberAdd` has `type`, `inviterId`, `code`, `label`
 | `unknown` | Nothing explains the join, for example right after the start or when a request failed. |
 
 Discord does not say which invite a member used, so disinv compares the use counts before and after. If two members join at the same moment with two different invites, nobody can tell who used which. Both joins are then `ambiguous`, but each inviter still gets one invite, because that much is certain.
+
+Discord sometimes sends the join event again for someone who is already a member. disinv ignores such events, so a welcome message in its `guildMemberAdd` is not sent twice. With `storage: false`, it can only recognize them for members who joined more than a day ago.
 
 ## Statistics
 

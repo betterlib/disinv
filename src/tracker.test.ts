@@ -202,6 +202,115 @@ describe('timing of joins', () => {
   })
 })
 
+// Discord documents that GUILD_MEMBER_ADD may also be sent for users who are already members.
+describe('repeated join events', () => {
+  it('ignores the event of a member whose join was recorded', async () => {
+    const { client, guild, tracker, joins } = await setUp()
+    const ann = guild.join(ANN, { code: 'a' })
+    await settle()
+    const before = guild.requests.invites
+    await vi.advanceTimersByTimeAsync(60_000)
+    client.emit('guildMemberAdd', ann)
+    await settle()
+    expect(joins).toHaveLength(1)
+    expect(guild.requests.invites).toBe(before)
+    expect(await tracker.fetchStats('1', INVITER)).toMatchObject({ regular: 1, left: 0 })
+  })
+
+  it('ignores an event that is repeated before the join was recorded', async () => {
+    const { client, guild, joins } = await setUp()
+    client.emit('guildMemberAdd', guild.join(ANN, { code: 'a' }))
+    await settle()
+    expect(joins).toMatchObject([[ANN, { type: 'normal', code: 'a' }]])
+  })
+
+  it('still attributes a new member who arrives together with a repeated event', async () => {
+    const { client, guild, joins } = await setUp()
+    const ann = guild.join(ANN, { code: 'a' })
+    await settle()
+    client.emit('guildMemberAdd', ann)
+    guild.join(BEN, { code: 'b' })
+    await settle()
+    expect(joins.slice(1)).toMatchObject([[BEN, { type: 'normal', code: 'b' }]])
+  })
+
+  it.each([
+    [DAY, 1],
+    [DAY + 1, 0],
+  ])('announces an unrecorded member who joined %i ms ago %i times', async (age, times) => {
+    const { client, guild, joins } = await setUp({ storage: false })
+    const ann = guild.join(ANN, 'untracked')
+    await settle()
+    joins.length = 0
+    client.emit('guildMemberAdd', { ...ann, joinedTimestamp: Date.now() - age })
+    await settle()
+    expect(joins).toHaveLength(times)
+  })
+
+  it('recognizes a repeated event when the local clock is slightly behind', async () => {
+    const { client, guild, joins } = await setUp()
+    const ann = { ...guild.join(CAT, { code: 'a' }), id: ANN, joinedTimestamp: NOW + 5000 }
+    await settle()
+    joins.length = 0
+    client.emit('guildMemberAdd', ann)
+    await settle()
+    client.emit('guildMemberAdd', ann)
+    await settle()
+    expect(joins).toHaveLength(1)
+  })
+
+  it('ignores a repeated event that a resync picks up', async () => {
+    const { client, guild, tracker, joins } = await setUp()
+    const ann = guild.join(ANN, { code: 'a' })
+    await settle()
+    client.emit('guildMemberAdd', ann)
+    await tracker.syncGuild('1')
+    expect(joins).toHaveLength(1)
+  })
+
+  it('ignores a repeated event of a bot', async () => {
+    const { client, guild, joins } = await setUp()
+    const bot = guild.addBot('30', INVITER)
+    await settle()
+    client.emit('guildMemberAdd', bot)
+    await settle()
+    expect(joins).toHaveLength(1)
+  })
+
+  it('accepts a member who joined again, even when the leave was missed', async () => {
+    const { guild, joins } = await setUp()
+    guild.join(ANN, { code: 'a' })
+    await settle()
+    await vi.advanceTimersByTimeAsync(60_000)
+    guild.join(ANN, { code: 'b' })
+    await settle()
+    expect(joins).toMatchObject([
+      [ANN, { code: 'a' }],
+      [ANN, { code: 'b' }],
+    ])
+  })
+
+  it('accepts a member who left and joined again at once', async () => {
+    const { guild, joins } = await setUp()
+    guild.join(ANN, { code: 'a' })
+    await settle()
+    guild.leave(ANN)
+    guild.join(ANN, { code: 'b' })
+    await settle()
+    expect(joins).toHaveLength(2)
+  })
+
+  // v13 turns a missing time into 0 instead of null.
+  it.each([null, 0])('accepts a join time of %s', async (joinedTimestamp) => {
+    const { client, guild, joins } = await setUp()
+    const ann = guild.join(ANN, { code: 'a' })
+    await settle()
+    client.emit('guildMemberAdd', { ...ann, id: BEN, joinedTimestamp })
+    await settle()
+    expect(joins).toHaveLength(2)
+  })
+})
+
 describe('fake members', () => {
   it('uses the account age at the time of the join', async () => {
     const { guild, tracker } = await setUp({ fakeAccountAgeMs: DAY })

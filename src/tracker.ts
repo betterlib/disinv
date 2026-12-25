@@ -22,6 +22,7 @@ import { readOwnPermissions } from './permissions'
 import { createRecordIdGenerator } from './record-id'
 import type { InviteEventRecord } from './records'
 import { removeUser } from './remove-user'
+import { deriveOpenJoins } from './repeated-joins'
 import { dropExpired } from './retention'
 import { createSerialQueue } from './serial-queue'
 import {
@@ -517,6 +518,7 @@ export class InviteTracker<
       createId: this.#createId,
       record: async (records) => this.#log?.append(records),
       readLabels: () => this.#readLabels(guildId),
+      readOpenJoins: (userIds) => this.#readOpenJoins(guildId, userIds),
       announceJoin: (member, attribution) => this.#dispatch('guildMemberAdd', member, attribution),
       afterGain: (inviterIds) => this.#announceMilestones(guildId, inviterIds),
       reportError: (error) => this.#reportError(error),
@@ -583,6 +585,16 @@ export class InviteTracker<
     } catch (error) {
       this.#reportError(error)
       return () => null
+    }
+  }
+
+  /** A join must be recorded even when the earlier ones cannot be read. */
+  async #readOpenJoins(guildId: string, userIds: ReadonlySet<string>) {
+    try {
+      return deriveOpenJoins((await this.#log?.read(guildId)) ?? [], userIds)
+    } catch (error) {
+      this.#reportError(error)
+      return new Map<string, number>()
     }
   }
 

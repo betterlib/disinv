@@ -23,6 +23,8 @@ export type UserLike = {
 export type MemberLike = {
   readonly id: string
   readonly user: UserLike
+  /** Epoch milliseconds by the clock of Discord. `null` when Discord did not send it. */
+  readonly joinedTimestamp: number | null
   readonly guild: { readonly id: string }
 }
 

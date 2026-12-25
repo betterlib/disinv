@@ -114,15 +114,21 @@ describe('InviteTracker', () => {
     receive('INVITE_CREATE', { ...invite, inviter: { id: '10', username: 'inviter' } })
     receive('INVITE_DELETE', { channel_id: '7', code: 'once' })
     const joined = once(tracker, 'guildMemberAdd')
-    receive('GUILD_MEMBER_ADD', { user: { id: '20', username: 'member' }, roles: [] })
+    const user = { id: '20', username: 'member' }
+    const joinPacket = { user, roles: [], joined_at: new Date().toISOString() }
+    receive('GUILD_MEMBER_ADD', joinPacket)
     expect(await joined).toMatchObject([
       { id: '20' },
       { type: 'normal', code: 'once', inviterId: '10' },
     ])
 
+    const joinedAgain = vi.fn()
+    tracker.on('guildMemberAdd', joinedAgain)
+    receive('GUILD_MEMBER_ADD', joinPacket)
     const left = once(tracker, 'guildMemberRemove')
-    receive('GUILD_MEMBER_REMOVE', { user: { id: '20', username: 'member' } })
+    receive('GUILD_MEMBER_REMOVE', { user })
     expect(await left).toMatchObject([{ id: '20' }, { code: 'once' }])
+    expect(joinedAgain).not.toHaveBeenCalled()
     await tracker.destroy()
     await client.destroy()
   })

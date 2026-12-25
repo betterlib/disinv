@@ -14,6 +14,7 @@ import { createJoinRecords } from './join-records'
 import type { GuildSettings } from './options'
 import { readOwnPermissions } from './permissions'
 import type { InviteEventRecord } from './records'
+import { isRepeatedJoin } from './repeated-joins'
 import { createSerialQueue } from './serial-queue'
 import type { GuildLike, MemberLike } from './types'
 
@@ -24,7 +25,13 @@ const MISSING_PERMISSIONS = 50013
 /** Covers a list that already counts a join whose gateway event is still on its way. */
 const UNCLAIMED_USES_MS = 5000
 
-type PendingJoin<Member> = { readonly member: Member; readonly joinedAt: number }
+type PendingJoin<Member> = {
+  readonly member: Member
+  /** When the event arrived. */
+  readonly joinedAt: number
+  /** Copied on arrival, because discord.js reuses the member object for later events. */
+  readonly joinedTimestamp: number | null
+}
 
 export type SessionDependencies<Member extends MemberLike> = {
   readonly joinWindowMs: number
@@ -34,6 +41,8 @@ export type SessionDependencies<Member extends MemberLike> = {
   readonly record: (records: readonly InviteEventRecord[]) => Promise<void>
   /** Returns the campaign label of an invite code. */
   readonly readLabels: () => Promise<(code: string) => string | null>
+  /** Returns the recorded join times of those users who have not left. */
+  readonly readOpenJoins: (userIds: ReadonlySet<string>) => Promise<ReadonlyMap<string, number>>
   readonly announceJoin: (member: Member, attribution: Attribution) => void
   /** Called after the members were announced, with the inviters who gained something. */
   readonly afterGain: (inviterIds: readonly string[]) => Promise<void>
@@ -59,6 +68,7 @@ export const createGuildSession = <Member extends MemberLike>(
     createId,
     record,
     readLabels,
+    readOpenJoins,
     announceJoin,
     afterGain,
     reportError,
@@ -107,6 +117,17 @@ export const createGuildSession = <Member extends MemberLike>(
     const deltas = unclaimed && now - unclaimed.at <= UNCLAIMED_USES_MS ? unclaimed.deltas : []
     unclaimed = null
     return deltas
+  }
+
+  /** Drops waiting events about users who were already members, so that they explain no uses. */
+  const dropRepeatedJoins = async () => {
+    const userIds = new Set([...pendingMembers, ...pendingBots].map(({ member }) => member.id))
+    if (userIds.size === 0) return
+    const openJoins = await readOpenJoins(userIds)
+    const isNew = ({ member, joinedAt, joinedTimestamp }: PendingJoin<Member>) =>
+      !isRepeatedJoin({ joinedTimestamp, receivedAt: joinedAt }, openJoins.get(member.id))
+    pendingMembers = pendingMembers.filter(isNew)
+    pendingBots = pendingBots.filter(isNew)
   }
 
   /** Fetches the list and pairs it with the waiting members. */
@@ -216,6 +237,7 @@ export const createGuildSession = <Member extends MemberLike>(
   const settlePending = async () => {
     clearTimeout(timer)
     timer = undefined
+    await dropRepeatedJoins()
     await settleBots()
     if (pendingMembers.length > 0) await settleMembers()
     // Members who arrived during the request wait for a window of their own.
@@ -228,27 +250,36 @@ export const createGuildSession = <Member extends MemberLike>(
     }, joinWindowMs)
   }
 
-  const isWaiting = (userId: string) =>
-    [...pendingMembers, ...pendingBots].some(({ member }) => member.id === userId)
+  const waitingJoinsOf = (userId: string) =>
+    [...pendingMembers, ...pendingBots].filter(({ member }) => member.id === userId)
 
   return {
     cache,
 
     join: (member: Member) => {
+      const { joinedTimestamp } = member
+      const isWaiting = waitingJoinsOf(member.id).some(
+        (join) => join.joinedTimestamp === joinedTimestamp,
+      )
+      if (isWaiting) return
       const pending = member.user.bot ? pendingBots : pendingMembers
-      pending.push({ member, joinedAt: Date.now() })
+      pending.push({ member, joinedAt: Date.now(), joinedTimestamp })
       schedule()
     },
 
     /** Runs `task` after the join of the member was recorded, even if they left at once. */
-    afterJoin: (userId: string, task: () => Promise<void>) =>
-      enqueue(async () => {
-        while (isWaiting(userId)) await settlePending()
+    afterJoin: (userId: string, task: () => Promise<void>) => {
+      // Joins that arrive after this call belong to a member who came back.
+      const joins = waitingJoinsOf(userId)
+      return enqueue(async () => {
+        while (waitingJoinsOf(userId).some((join) => joins.includes(join))) await settlePending()
         await task()
-      }),
+      })
+    },
 
     sync: () =>
       enqueue(async (): Promise<GuildSyncResult> => {
+        await dropRepeatedJoins()
         await settleMembers()
         return { status: status === 'pending' ? 'failed' : status, invites: cache.size() }
       }),

@@ -110,7 +110,12 @@ const createFakeGuild = (client: EventEmitter, id: string, shape: FakeClientShap
       } else if (route !== 'untracked') {
         useInvite(route.code)
       }
-      const member = { id: userId, user: { id: userId, bot: false }, guild }
+      const member = {
+        id: userId,
+        user: { id: userId, bot: false },
+        joinedTimestamp: Date.now(),
+        guild,
+      }
       members.set(userId, member)
       client.emit('guildMemberAdd', member)
       return member
@@ -119,7 +124,12 @@ const createFakeGuild = (client: EventEmitter, id: string, shape: FakeClientShap
     /** Adds a bot, writes the audit log entry and emits `guildMemberAdd`. */
     addBot: (botId: string, executorId: string) => {
       botAdditions.set(botId, { targetId: botId, executorId, createdTimestamp: Date.now() })
-      const bot = { id: botId, user: { id: botId, bot: true }, guild }
+      const bot = {
+        id: botId,
+        user: { id: botId, bot: true },
+        joinedTimestamp: Date.now(),
+        guild,
+      }
       members.set(botId, bot)
       client.emit('guildMemberAdd', bot)
       return bot
