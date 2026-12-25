@@ -57,7 +57,8 @@ export type InviteStore<Capabilities extends StoreCapabilities = StoreCapabiliti
    */
   append(records: readonly InviteEventRecord[]): Promise<void>
   /**
-   * Replaces the log of one guild with what `transform` returns, for deletion and cleanup.
+   * Replaces the log of one guild with what `transform` returns, in the returned order,
+   * for deletion, cleanup and import.
    * No `append` may happen in between, and earlier cursors of the guild become invalid.
    * Removed data must really be gone, also from backups.
    */

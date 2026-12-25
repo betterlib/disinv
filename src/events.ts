@@ -27,6 +27,11 @@ export type TrackerEventMap<Member extends MemberLike = MemberLike, Tracker = un
   /** The first sync of all guilds has finished. */
   clientReady: [tracker: Tracker]
   guildSync: [guildId: string, result: GuildSyncResult]
+  /**
+   * The total of an inviter reached one of the `milestones` in the options. Fires once per
+   * inviter and milestone, also over restarts, until the statistics of the inviter are reset.
+   */
+  milestone: [guildId: string, userId: string, milestone: number]
   /** Something failed in the background. Without a listener it becomes a process warning. */
   error: [error: unknown]
 }
@@ -45,5 +50,6 @@ export const InviteEvents = {
   InviteDelete: 'inviteDelete',
   ClientReady: 'clientReady',
   GuildSync: 'guildSync',
+  Milestone: 'milestone',
   Error: 'error',
 } as const satisfies Record<string, keyof TrackerEventMap>

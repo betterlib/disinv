@@ -53,6 +53,8 @@ type JoinState = {
   readonly rejoin: boolean
   classification: JoinClassification
   left: boolean
+  /** `null` while the member is in the guild, or when the leave was missed. */
+  leftAt: number | null
 }
 
 type Ordered<Item> = { readonly record: Item; readonly order: number }
@@ -83,14 +85,16 @@ const replay = (records: Iterable<InviteEventRecord>) => {
         if (previous) previous.left = true
         const { classification } = record
         const rejoin = previous !== undefined && previous.order > guildResetOrder
-        const state = { record, order, rejoin, classification, left: false }
+        const state = { record, order, rejoin, classification, left: false, leftAt: null }
         joins.set(record.id, state)
         latestJoinByUser.set(record.userId, state)
         break
       }
       case 'leave': {
         const join = record.joinId === null ? undefined : joins.get(record.joinId)
-        if (join) join.left = true
+        if (!join) break
+        join.left = true
+        join.leftAt = record.createdAt
         break
       }
       case 'reclassify': {
@@ -299,6 +303,14 @@ export type InvitedMember = {
 const statusOf = ({ classification, left }: JoinState) => {
   if (classification === 'fake') return 'fake'
   return left ? 'left' : 'regular'
+}
+
+/** The most recent join of every member, oldest first. */
+export const deriveMembers = (records: Iterable<InviteEventRecord>) => {
+  const latest = new Map(replay(records).joins.map((join) => [join.record.userId, join]))
+  return [...latest.values()]
+    .sort((a, b) => a.order - b.order)
+    .map((join) => ({ record: join.record, status: statusOf(join), leftAt: join.leftAt }))
 }
 
 /** The joins behind `regular`, `left` and `fake` of one inviter, oldest first. */

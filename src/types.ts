@@ -73,7 +73,12 @@ export type GuildLike<Member extends MemberLike = MemberLike> = {
 /** The parts of a discord.js `Client` that disinv reads. */
 export type ClientLike<Member extends MemberLike = MemberLike> = {
   readonly guilds: { readonly cache: GuildCacheLike<GuildLike<Member>> }
-  readonly options: { readonly intents: unknown; readonly partials?: readonly unknown[] }
+  readonly options: {
+    readonly intents: unknown
+    readonly partials?: readonly unknown[]
+    readonly shards?: unknown
+    readonly shardCount?: unknown
+  }
   isReady(): boolean
   on(event: string, listener: ClientListener): unknown
   off(event: string, listener: ClientListener): unknown

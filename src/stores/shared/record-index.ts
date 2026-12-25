@@ -56,19 +56,20 @@ export const createRecordIndex = (initial: Iterable<InviteEventRecord>) => {
 
 export type RecordIndex = ReturnType<typeof createRecordIndex>
 
-/** Applies `transform` to one guild. Records that stay keep their position in the whole log. */
+/** Replaces the records of one guild with what `transform` returns, in that order. */
 export const rewriteGuildRecords = (
   all: readonly InviteEventRecord[],
   guildId: string,
   transform: (records: readonly InviteEventRecord[]) => readonly InviteEventRecord[],
 ) => {
   const transformed = transform(all.filter((record) => record.guildId === guildId))
-  const remaining = new Map(transformed.map((record) => [record.id, record]))
-  const kept = all.flatMap((record) => {
+  let next = 0
+  // The other guilds keep their place, so that a file changes as little as possible.
+  const replaced = all.flatMap((record) => {
     if (record.guildId !== guildId) return [record]
-    const next = remaining.get(record.id)
-    remaining.delete(record.id)
-    return next ? [next] : []
+    const replacement = transformed[next]
+    next += 1
+    return replacement ? [replacement] : []
   })
-  return [...kept, ...remaining.values()]
+  return [...replaced, ...transformed.slice(next)]
 }

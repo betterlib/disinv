@@ -20,6 +20,23 @@ export type GuildSettings = CountingRules & {
   readonly fakeAccountAgeMs: number
   /** Members who leave sooner than this become fake. `0` disables it. Default: 24 hours. */
   readonly fakeLeaveMs: number
+  /**
+   * Totals that fire the `milestone` event, for example `[10, 25, 50]`. Needs a storage.
+   * Totals that an inviter passed earlier are announced the next time they gain an invite.
+   */
+  readonly milestones: readonly number[]
+  /**
+   * Delete records that are older than this. Checked at the start and once a day.
+   * Statistics then cover only this period. `0` keeps everything. Default: 0.
+   *
+   * Current labels and announced milestones are kept.
+   */
+  readonly retentionMs: number
+  /**
+   * Delete the data of a guild when the bot is removed from it. Not noticed while the bot is
+   * offline, see `deleteGuildData`. Default: `false`.
+   */
+  readonly deleteOnGuildDelete: boolean
 }
 
 export type GuildOverrides =
@@ -55,6 +72,9 @@ const DEFAULT_GUILD_SETTINGS: GuildSettings = {
   countRejoins: false,
   fakeAccountAgeMs: 7 * DAY,
   fakeLeaveMs: DAY,
+  milestones: [],
+  retentionMs: 0,
+  deleteOnGuildDelete: false,
 }
 
 const assertDuration = (name: string, value: number, longest = Number.MAX_SAFE_INTEGER) => {
@@ -73,9 +93,18 @@ const applySettings = (base: GuildSettings, overrides: Partial<GuildSettings>): 
     countRejoins: overrides.countRejoins ?? base.countRejoins,
     fakeAccountAgeMs: overrides.fakeAccountAgeMs ?? base.fakeAccountAgeMs,
     fakeLeaveMs: overrides.fakeLeaveMs ?? base.fakeLeaveMs,
+    milestones: [...(overrides.milestones ?? base.milestones)].sort((a, b) => a - b),
+    retentionMs: overrides.retentionMs ?? base.retentionMs,
+    deleteOnGuildDelete: overrides.deleteOnGuildDelete ?? base.deleteOnGuildDelete,
   }
   assertDuration('fakeAccountAgeMs', settings.fakeAccountAgeMs)
   assertDuration('fakeLeaveMs', settings.fakeLeaveMs)
+  assertDuration('retentionMs', settings.retentionMs)
+  for (const milestone of settings.milestones) {
+    if (!Number.isSafeInteger(milestone) || milestone < 1) {
+      throw new RangeError(`milestones must be positive integers, received ${milestone}.`)
+    }
+  }
   return settings
 }
 

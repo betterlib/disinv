@@ -32,7 +32,11 @@ export type SessionDependencies<Member extends MemberLike> = {
   readonly settings: () => GuildSettings
   readonly createId: (now: number) => string
   readonly record: (records: readonly InviteEventRecord[]) => Promise<void>
+  /** Returns the campaign label of an invite code. */
+  readonly readLabels: () => Promise<(code: string) => string | null>
   readonly announceJoin: (member: Member, attribution: Attribution) => void
+  /** Called after the members were announced, with the inviters who gained something. */
+  readonly afterGain: (inviterIds: readonly string[]) => Promise<void>
   readonly reportError: (error: unknown) => void
 }
 
@@ -54,7 +58,9 @@ export const createGuildSession = <Member extends MemberLike>(
     settings,
     createId,
     record,
+    readLabels,
     announceJoin,
+    afterGain,
     reportError,
   }: SessionDependencies<Member>,
 ) => {
@@ -169,6 +175,11 @@ export const createGuildSession = <Member extends MemberLike>(
       createJoinRecords(members, result, { guildId: guild.id, createId, now: Date.now() }),
     )
     for (const { member } of joins) announceJoin(member, result.attribution)
+    const inviterIds = [
+      result.attribution.inviterId,
+      ...result.credits.map(({ candidate }) => candidate.inviterId),
+    ]
+    await afterGain(inviterIds.filter((id) => id !== null))
   }
 
   const findBotAdder = async ({ member, joinedAt }: PendingJoin<Member>) => {
@@ -197,7 +208,7 @@ export const createGuildSession = <Member extends MemberLike>(
   const settleMembers = async () => {
     const { joins, observation } = await observe()
     if (joins.length === 0) return
-    const result = attributeJoins(joins.length, observation, () => null)
+    const result = attributeJoins(joins.length, observation, await readLabels())
     cache.forget(result.usedCodes)
     await settle(joins, result)
   }
@@ -249,11 +260,15 @@ export const createGuildSession = <Member extends MemberLike>(
         clearTimeout(timer)
       }),
 
-    /** Drops the waiting members, for a guild that is no longer reachable. */
+    /**
+     * Drops the waiting members, for a guild that is no longer reachable.
+     * Resolves once joins that are being attributed right now have been recorded.
+     */
     discard: () => {
       clearTimeout(timer)
       pendingMembers = []
       pendingBots = []
+      return enqueue(async () => {})
     },
 
     state: () => ({ status, lastSyncedAt, invites: cache.size() }),

@@ -6,6 +6,14 @@ import { createAppendFormat } from './shared/append'
 import { type Cell, type Delimiter, formatRow, parseRows } from './shared/delimited-text'
 import { createFileStore, type FileStoreOptions } from './shared/file-store'
 
+export {
+  formatMembersTable,
+  formatStatsTable,
+  parseMembersTable,
+  parseStatsTable,
+  type TableOptions,
+} from './shared/tables'
+
 export type CsvStoreOptions = FileStoreOptions & {
   /** `"tsv"` separates the columns with tabs. Default: `"csv"`. */
   readonly dialect?: 'csv' | 'tsv'

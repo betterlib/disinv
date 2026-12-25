@@ -1,7 +1,7 @@
 import { StoreError } from './errors'
 import type { InviteEventRecord } from './records'
 import { createSerialQueue } from './serial-queue'
-import type { InviteStore } from './store'
+import type { InviteStore, RewriteRecords } from './store'
 
 type LoadedLog = { readonly records: InviteEventRecord[]; readonly cursor: string }
 
@@ -75,6 +75,39 @@ export const createEventLog = (store: InviteStore, reportError: (error: StoreErr
       }),
 
     retry: () => enqueue(saveOrReport),
+
+    /** Appends many records at once. Unlike `append`, rejects when they could not be written. */
+    insert: (records: readonly InviteEventRecord[]) =>
+      enqueue(async () => {
+        try {
+          await save()
+          await store.append(records)
+        } catch (cause) {
+          throw new StoreError(`Could not write ${records.length} records.`, { cause })
+        }
+      }),
+
+    /** Changes or removes existing records. Rejects when the store could not be written. */
+    rewrite: (guildId: string, transform: RewriteRecords) =>
+      enqueue(async () => {
+        try {
+          // Records that are not in the store yet would escape a deletion.
+          await save()
+          await store.rewrite(guildId, transform)
+        } catch (cause) {
+          throw new StoreError(`Could not change the records of guild ${guildId}.`, { cause })
+        }
+      }),
+
+    guildIds: () =>
+      enqueue(async () => {
+        try {
+          const stored = await store.guildIds()
+          return [...new Set([...stored, ...unsaved.map(({ guildId }) => guildId)])]
+        } catch (cause) {
+          throw new StoreError('Could not list the guilds of the store.', { cause })
+        }
+      }),
 
     /** Drops the in-memory copy of a guild. The store keeps its data. */
     release: (guildId: string) => {

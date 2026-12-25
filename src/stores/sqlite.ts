@@ -1,21 +1,15 @@
-import { mkdirSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
-import { UnsupportedRuntimeError, UnsupportedVersionError } from '../errors'
 import { parseRecord } from '../parse-record'
 import type { InviteStore } from '../store'
+import {
+  assertSchemaVersion,
+  hasSchema,
+  openDatabase,
+  SCHEMA_VERSION,
+  type SqliteDatabase,
+  type SqliteRow,
+} from './shared/sqlite-database'
 
-type SqliteRow = Record<string, unknown>
-
-/** The parts of a `node:sqlite` or `better-sqlite3` database that disinv uses. */
-export type SqliteDatabase = {
-  exec(sql: string): unknown
-  prepare(sql: string): {
-    run(...values: (string | number)[]): unknown
-    get(...values: (string | number)[]): unknown
-    all(...values: (string | number)[]): unknown[]
-  }
-  close(): unknown
-}
+export type { SqliteDatabase } from './shared/sqlite-database'
 
 export type SqliteStoreOptions =
   | {
@@ -28,12 +22,6 @@ export type SqliteStoreOptions =
       readonly database: SqliteDatabase
       readonly path?: never
     }
-
-type SqliteModule = Partial<
-  Record<'Database' | 'DatabaseSync', new (path: string) => SqliteDatabase>
->
-
-const SCHEMA_VERSION = 1
 
 const SCHEMA = `
   CREATE TABLE disinv_events (
@@ -50,22 +38,6 @@ const SCHEMA = `
   CREATE TABLE disinv_meta (version INTEGER NOT NULL);
   INSERT INTO disinv_meta VALUES (${SCHEMA_VERSION});
 `
-
-const openDatabase = (path: string) => {
-  // A normal import would fail with an unclear error before this module could explain it.
-  const sqlite = process.getBuiltinModule?.('node:sqlite') as SqliteModule | undefined
-  // Newer Node.js versions renamed DatabaseSync to Database.
-  const Database = sqlite?.Database ?? sqlite?.DatabaseSync
-  if (!Database) {
-    throw new UnsupportedRuntimeError(
-      `The SQLite store needs Node.js 22.13 or newer, this is ${process.version}. Update Node.js, or pass an open better-sqlite3 database as { database }.`,
-    )
-  }
-  if (path === ':memory:') return new Database(path)
-  const absolutePath = resolve(path)
-  mkdirSync(dirname(absolutePath), { recursive: true })
-  return new Database(absolutePath)
-}
 
 /**
  * Keeps the event log in an SQLite database. Several processes can use the same file,
@@ -92,19 +64,8 @@ export const sqliteStore = (options: SqliteStoreOptions) => {
   }
 
   const migrate = () => {
-    const hasTables = database
-      .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'disinv_meta'")
-      .get()
-    if (!hasTables) {
-      database.exec(SCHEMA)
-      return
-    }
-    const { version } = database.prepare('SELECT version FROM disinv_meta').get() as SqliteRow
-    if (version !== SCHEMA_VERSION) {
-      throw new UnsupportedVersionError(
-        `The database has version ${version}, but this version of disinv supports ${SCHEMA_VERSION}.`,
-      )
-    }
+    if (hasSchema(database)) assertSchemaVersion(database)
+    else database.exec(SCHEMA)
   }
 
   const prepareAll = () => ({

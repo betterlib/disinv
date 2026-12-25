@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events'
+import { type ActivityOptions, deriveActivity } from './activity'
 import type { Attribution } from './attribution'
 import { toCachedInvite } from './cache'
 import { diagnoseClient, summarizeAttribution, type TrackerDiagnosis } from './diagnosis'
@@ -12,13 +13,21 @@ import { createEventLog, type EventLog } from './event-log'
 import type { GuildSyncResult, TrackerEventMap } from './events'
 import { forEachConcurrent } from './for-each-concurrent'
 import { createGuildSession, type GuildSession } from './guild-session'
+import { deriveLabels, type InviteLabel } from './labels'
+import { mergeRecords } from './merge-records'
+import { deriveNewMilestones } from './milestones'
 import { type InviteTrackerOptions, resolveOptions, type StorageOption } from './options'
+import { ownsGuild } from './owns-guild'
 import { readOwnPermissions } from './permissions'
 import { createRecordIdGenerator } from './record-id'
 import type { InviteEventRecord } from './records'
+import { removeUser } from './remove-user'
+import { dropExpired } from './retention'
+import { createSerialQueue } from './serial-queue'
 import {
   deriveCodeStats,
   deriveInvitedMembers,
+  deriveLabelStats,
   deriveLatestJoin,
   deriveLeaderboard,
   deriveStats,
@@ -27,9 +36,11 @@ import {
 } from './stats'
 import type { InviteStore, StoreCapabilities } from './store'
 import { memoryStore } from './stores/memory'
+import { FORMAT_VERSION, parseSnapshotContent } from './stores/shared/snapshot-content'
 import type { ClientLike, GuildLike, InviteLike, MemberLike } from './types'
 
 const RESYNC_JITTER = 0.1
+const RETENTION_CHECK_MS = 86_400_000
 
 type MemoryStore = ReturnType<typeof memoryStore>
 
@@ -51,6 +62,33 @@ export type LeaderboardOptions = {
   /** Default: 0. */
   readonly offset?: number
 }
+
+/** Everything a store holds, in the format of `jsonStore`. */
+export type ExportedData = {
+  readonly version: typeof FORMAT_VERSION
+  readonly events: readonly InviteEventRecord[]
+}
+
+export type ImportOptions = {
+  /**
+   * `"merge"` adds the events that are not there yet. `"replace"` first deletes what is stored
+   * for the guilds in the data, and leaves other guilds alone. Default: `"merge"`.
+   */
+  readonly mode?: 'merge' | 'replace'
+  /** Import only this guild. */
+  readonly guildId?: string
+}
+
+export type ImportResult = {
+  readonly imported: number
+  /** Events that were already there. */
+  readonly skipped: number
+}
+
+/** Makes a method a type error when the store is known not to support periods. */
+type WithPeriods<Capabilities> = Capabilities extends { readonly periodQuery: false }
+  ? never
+  : WithStorage
 
 /** Makes a method a type error on a tracker with `storage: false`. */
 type WithStorage = { readonly capabilities: StoreCapabilities }
@@ -96,7 +134,11 @@ export class InviteTracker<
   readonly #createId = createRecordIdGenerator()
   readonly #sessions = new Map<string, GuildSession<Member>>()
   readonly #cleanups: (() => void)[] = []
+  readonly #enqueueMilestones = createSerialQueue()
+  /** Work that must finish before the store is closed. */
+  readonly #background = new Set<Promise<void>>()
   #resyncTimer: NodeJS.Timeout | undefined
+  #retentionTimer: NodeJS.Timeout | undefined
   #started = false
   #initialSyncStarted = false
   #destroying: Promise<void> | undefined
@@ -106,6 +148,9 @@ export class InviteTracker<
     const store = openStorage(options.storage ?? 'memory')
     this.#client = client
     this.#options = resolveOptions(options)
+    if (!store && options.milestones?.length) {
+      throw new StorageDisabledError('milestones needs a storage, but storage is false.')
+    }
     this.#log = store && createEventLog(store, (error) => this.#reportError(error))
     this.capabilities = (store?.capabilities ?? null) as CapabilitiesOf<Storage>
   }
@@ -141,9 +186,9 @@ export class InviteTracker<
     this.#listen('guildCreate', (guild: GuildLike) => this.#syncInBackground(guild.id))
     this.#listen('guildAvailable', (guild: GuildLike) => this.#syncInBackground(guild.id))
     this.#listen('guildDelete', (guild: GuildLike) => {
-      this.#sessions.get(guild.id)?.discard()
+      const session = this.#sessions.get(guild.id)
       this.#sessions.delete(guild.id)
-      this.#log?.release(guild.id)
+      this.#runInBackground(this.#forgetGuild(guild.id, session))
     })
 
     // `clientReady` does not exist in v13, and listening to `ready` causes a deprecation warning
@@ -248,6 +293,58 @@ export class InviteTracker<
     return stats.get(code) ?? EMPTY_STATS
   }
 
+  /** Counts of all invites with a campaign label, see `setLabel`. */
+  async fetchLabelStats(
+    this: this & WithStorage,
+    guildId: string,
+    label: string,
+    period: StatsFilterFor<CapabilitiesOf<Storage>> = {},
+  ) {
+    const records = await this.#readForQuery(guildId, period)
+    const filter = { ...period, label }
+    const stats = deriveLabelStats(records, this.#options.settingsOf(guildId), filter)
+    return stats.get(label) ?? EMPTY_STATS
+  }
+
+  /**
+   * Joins and leaves per day or week, oldest first, including days without any.
+   * Bots are left out unless `countBots` is on.
+   *
+   * @example
+   * const weekAgo = Date.now() - 7 * 86_400_000
+   * await tracker.fetchActivity(guildId, { interval: 'day', since: weekAgo, timeZone: 'Asia/Tokyo' })
+   * // => [{ date: '2026-12-18', joins: 4, fake: 1, leaves: 2 }, ...]
+   */
+  async fetchActivity(
+    this: this & WithPeriods<CapabilitiesOf<Storage>>,
+    guildId: string,
+    options: ActivityOptions,
+  ) {
+    const records = await this.#read(guildId)
+    this.#assertPeriods()
+    const { countBots } = this.#options.settingsOf(guildId)
+    return deriveActivity(records, { countBots, now: Date.now() }, options)
+  }
+
+  /**
+   * Gives an invite code a campaign label, or removes it with `null`. Several codes can share one.
+   * Applies to later joins. Works for the vanity code as well.
+   *
+   * @example
+   * await tracker.setLabel(guildId, invite.code, 'spring-campaign')
+   * await tracker.fetchLabelStats(guildId, 'spring-campaign')
+   */
+  async setLabel(this: this & WithStorage, guildId: string, code: string, label: string | null) {
+    if (label === '') throw new RangeError('The label is empty. Pass null to remove it.')
+    await this.#append({ ...this.#recordBase(guildId), type: 'label', inviteCode: code, label })
+  }
+
+  /** The invite codes that have a campaign label at the moment. */
+  async fetchLabels(this: this & WithStorage, guildId: string) {
+    const labels = deriveLabels(await this.#read(guildId))
+    return Array.from(labels, ([code, label]): InviteLabel => ({ code, label }))
+  }
+
   /** Adds to the bonus of an inviter and returns the new stats. */
   async addBonus(this: this & WithStorage, guildId: string, userId: string, amount: number) {
     assertAmount(amount)
@@ -263,6 +360,88 @@ export class InviteTracker<
   /** Starts counting from zero again, for one inviter or for the whole guild. */
   async resetStats(this: this & WithStorage, guildId: string, userId?: string) {
     await this.#append({ ...this.#recordBase(guildId), type: 'reset', userId: userId ?? null })
+  }
+
+  /**
+   * Returns the stored events of one guild, or of all guilds that belong to the shards of this
+   * client. As JSON text, the result is a valid file for `jsonStore`.
+   *
+   * @example
+   * await writeFile('backup.json', JSON.stringify(await tracker.exportData()))
+   */
+  async exportData(
+    this: this & WithStorage,
+    { guildId }: { readonly guildId?: string } = {},
+  ): Promise<ExportedData> {
+    const guildIds = guildId === undefined ? await this.#ownGuildIds() : [guildId]
+    const events: InviteEventRecord[] = []
+    for (const id of guildIds) {
+      for (const record of await this.#read(id)) events.push(record)
+      this.#releaseUnlessJoined(id)
+    }
+    return { version: FORMAT_VERSION, events }
+  }
+
+  /**
+   * Imports data from `exportData`, a JSON store file or a table. The data is checked as a whole
+   * before anything is written. Importing the same data twice with `"merge"` changes nothing.
+   * Guilds are written one after another, so a failed write can leave some of them imported.
+   *
+   * @example
+   * await tracker.importData(JSON.parse(await readFile('backup.json', 'utf8')))
+   */
+  async importData(
+    this: this & WithStorage,
+    data: unknown,
+    { mode = 'merge', guildId }: ImportOptions = {},
+  ): Promise<ImportResult> {
+    const log = this.#requireLog()
+    const selected = parseSnapshotContent(data).filter(
+      (record) => guildId === undefined || record.guildId === guildId,
+    )
+    if (guildId !== undefined && selected.length === 0) {
+      throw new RangeError(`The data has no events of guild ${guildId}.`)
+    }
+    const eventsByGuild = new Map<string, Map<string, InviteEventRecord>>()
+    for (const record of selected) {
+      const events = eventsByGuild.get(record.guildId) ?? new Map<string, InviteEventRecord>()
+      if (!events.has(record.id)) events.set(record.id, record)
+      eventsByGuild.set(record.guildId, events)
+    }
+
+    let imported = 0
+    const forNewGuilds: InviteEventRecord[] = []
+    for (const [id, events] of eventsByGuild) {
+      const existing = await log.read(id)
+      const known = new Set(mode === 'merge' ? existing.map((record) => record.id) : [])
+      const added = [...events.values()].filter((record) => !known.has(record.id))
+      imported += added.length
+      // One write for all of these, because some stores write the whole file each time.
+      if (existing.length === 0) for (const record of added) forNewGuilds.push(record)
+      else if (mode === 'replace') await log.rewrite(id, () => added)
+      else if (added.length > 0) await log.rewrite(id, (records) => mergeRecords(records, added))
+      this.#releaseUnlessJoined(id)
+    }
+    if (forNewGuilds.length > 0) await log.insert(forNewGuilds)
+    return { imported, skipped: selected.length - imported }
+  }
+
+  /** Deletes everything that is stored for a guild, also from backups. */
+  async deleteGuildData(this: this & WithStorage, guildId: string) {
+    await this.#requireLog().rewrite(guildId, () => [])
+    this.#releaseUnlessJoined(guildId)
+  }
+
+  /**
+   * Deletes what is stored about a user in a guild, also from backups: their joins, leaves,
+   * bonuses and milestones. Members they invited stay, but without an inviter.
+   *
+   * The joins of the user no longer count for whoever invited them. Later events of the user
+   * are recorded again.
+   */
+  async deleteUserData(this: this & WithStorage, guildId: string, userId: string) {
+    await this.#requireLog().rewrite(guildId, (records) => removeUser(records, userId))
+    this.#releaseUnlessJoined(guildId)
   }
 
   /** Reports missing intents and permissions, sync state and how many joins could be attributed. */
@@ -337,7 +516,9 @@ export class InviteTracker<
       settings: () => this.#options.settingsOf(guildId),
       createId: this.#createId,
       record: async (records) => this.#log?.append(records),
+      readLabels: () => this.#readLabels(guildId),
       announceJoin: (member, attribution) => this.#dispatch('guildMemberAdd', member, attribution),
+      afterGain: (inviterIds) => this.#announceMilestones(guildId, inviterIds),
       reportError: (error) => this.#reportError(error),
     })
     this.#sessions.set(guildId, session)
@@ -394,6 +575,86 @@ export class InviteTracker<
     return openJoin.invite
   }
 
+  /** A join must be recorded even when its label cannot be read. */
+  async #readLabels(guildId: string) {
+    try {
+      const labels = deriveLabels((await this.#log?.read(guildId)) ?? [])
+      return (code: string) => labels.get(code) ?? null
+    } catch (error) {
+      this.#reportError(error)
+      return () => null
+    }
+  }
+
+  async #announceMilestones(guildId: string, userIds: readonly string[]) {
+    const log = this.#log
+    const settings = this.#options.settingsOf(guildId)
+    if (!log || settings.milestones.length === 0 || userIds.length === 0) return
+    try {
+      // One at a time, or two gains at once would both find the same milestone unannounced.
+      const reached = await this.#enqueueMilestones(async () => {
+        const records = await log.read(guildId)
+        const found = deriveNewMilestones(records, userIds, settings.milestones, settings)
+        await log.append(
+          found.map((milestone) => ({
+            ...this.#recordBase(guildId),
+            type: 'milestone',
+            ...milestone,
+          })),
+        )
+        return found
+      })
+      for (const { userId, amount } of reached) {
+        this.#dispatch('milestone', guildId, userId, amount)
+      }
+    } catch (error) {
+      this.#reportError(error)
+    }
+  }
+
+  async #forgetGuild(guildId: string, session: GuildSession<Member> | undefined) {
+    await session?.discard()
+    if (this.#options.settingsOf(guildId).deleteOnGuildDelete) {
+      await this.#log?.rewrite(guildId, () => [])
+    }
+    this.#releaseUnlessJoined(guildId)
+  }
+
+  async #dropExpired() {
+    for (const guildId of await this.#ownGuildIds()) {
+      if (this.#destroying) return
+      const { retentionMs } = this.#options.settingsOf(guildId)
+      if (retentionMs === 0) continue
+      const cutoff = Date.now() - retentionMs
+      try {
+        const records = await this.#log?.read(guildId)
+        if (records && dropExpired(records, cutoff).length < records.length) {
+          await this.#log?.rewrite(guildId, (current) => dropExpired(current, cutoff))
+        }
+      } catch (error) {
+        this.#reportError(error)
+      }
+      this.#releaseUnlessJoined(guildId)
+    }
+  }
+
+  async #ownGuildIds() {
+    const guildIds = (await this.#log?.guildIds()) ?? []
+    return guildIds.filter((guildId) => ownsGuild(this.#client, guildId))
+  }
+
+  /** Frees the memory of a guild that no event will ask for. */
+  #releaseUnlessJoined(guildId: string) {
+    if (!this.#client.guilds.cache.get(guildId)) this.#log?.release(guildId)
+  }
+
+  #runInBackground(work: Promise<void>) {
+    const reported = work
+      .catch((error: unknown) => this.#reportError(error))
+      .finally(() => this.#background.delete(reported))
+    this.#background.add(reported)
+  }
+
   #syncInBackground(guildId: string) {
     this.syncGuild(guildId).catch((error: unknown) => this.#reportError(error))
   }
@@ -406,6 +667,7 @@ export class InviteTracker<
         if (this.#destroying) return
         this.#dispatch('clientReady', this)
         this.#scheduleResync()
+        this.#scheduleRetention()
       })
       .catch((error: unknown) => this.#reportError(error))
   }
@@ -423,10 +685,22 @@ export class InviteTracker<
     this.#resyncTimer.unref()
   }
 
+  #scheduleRetention() {
+    if (!this.#log) return
+    this.#runInBackground(this.#dropExpired())
+    this.#retentionTimer = setInterval(
+      () => this.#runInBackground(this.#dropExpired()),
+      RETENTION_CHECK_MS,
+    )
+    this.#retentionTimer.unref()
+  }
+
   async #shutDown() {
     for (const cleanup of this.#cleanups) cleanup()
     clearTimeout(this.#resyncTimer)
+    clearInterval(this.#retentionTimer)
     await Promise.all([...this.#sessions.values()].map((session) => session.flush()))
+    await Promise.all(this.#background)
     await this.#log?.close()
   }
 
@@ -442,11 +716,13 @@ export class InviteTracker<
 
   async #readForQuery(guildId: string, { since, until }: StatsFilter) {
     const log = this.#requireLog()
-    const filtersPeriod = since !== undefined || until !== undefined
-    if (filtersPeriod && !this.capabilities?.periodQuery) {
-      throw new UnsupportedByStoreError('This store does not support since and until.')
-    }
+    if (since !== undefined || until !== undefined) this.#assertPeriods()
     return log.read(guildId)
+  }
+
+  #assertPeriods() {
+    if (this.capabilities?.periodQuery) return
+    throw new UnsupportedByStoreError('This store does not support statistics by period.')
   }
 
   #recordBase(guildId: string) {
@@ -460,6 +736,7 @@ export class InviteTracker<
 
   async #changeBonus(guildId: string, userId: string, amount: number) {
     await this.#append({ ...this.#recordBase(guildId), type: 'bonus', userId, amount })
+    if (amount > 0) await this.#announceMilestones(guildId, [userId])
     return deriveStats(await this.#read(guildId), userId, this.#options.settingsOf(guildId))
   }
 }

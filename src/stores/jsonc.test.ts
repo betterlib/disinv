@@ -65,6 +65,14 @@ describe('comments', () => {
     )
   })
 
+  it('move with their event', () => {
+    const text = file(`${line('a')}, // x\n    /* y */ ${line('b')} // z\n  `)
+    const next = codec.serialize([bonus('new'), bonus('b'), bonus('a')], text)
+    expect(codec.parse(next)).toEqual([bonus('new'), bonus('b'), bonus('a')])
+    expect(next).toContain(`/* y */ ${line('b')}, // z`)
+    expect(next).toContain(`${line('a')} // x`)
+  })
+
   it('inside of an event stay when a value of it changes', () => {
     const event = (amount: number) => `{
       "id": "a", // the ID

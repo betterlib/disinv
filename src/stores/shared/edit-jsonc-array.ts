@@ -12,7 +12,6 @@ const END_OF_FILE = 17 satisfies SyntaxKind.EOF
 type Piece = {
   /** Line breaks and comments before the element. */
   readonly before: string
-  readonly node: Node
   /** Comments behind the element on the same line. */
   readonly after: string
 }
@@ -52,47 +51,50 @@ const readAfter = (text: string, node: Node) => {
   }
 }
 
+/** An element of the new array. `source` is its index in the old one, `null` for a new element. */
+export type ArrayItem = { readonly source: number | null; readonly value: string }
+
+// Also matches inside of a block comment, where one more line break does no harm.
+const hasLineComment = (text: string) => text.includes('//')
+const startsWithLineBreak = (text: string) => /^\s*?\n/.test(text)
+
 /**
- * Rebuilds the elements of an array without touching the comments of those that stay.
+ * Rebuilds the elements of an array. Comments above an element and on its line move and
+ * disappear together with it, and all others stay.
  *
  * `modify` of jsonc-parser is not used for this: removing an element with it also removes the
  * comment above the next one, and appending moves the comment behind the last element.
- *
- * `replacements` has one entry per element: its new text, or `null` to remove it together with
- * the comments above it and on its line.
  */
-export const editJsoncArray = (
-  text: string,
-  array: Node,
-  replacements: readonly (string | null)[],
-  added: readonly string[],
-) => {
-  const elements = array.children ?? []
+export const editJsoncArray = (text: string, array: Node, items: readonly ArrayItem[]) => {
   const contentStart = array.offset + 1
   const contentEnd = array.offset + array.length - 1
   const eol = text.includes('\r\n') ? '\r\n' : '\n'
 
   const pieces: Piece[] = []
   let position = contentStart
-  for (const node of elements) {
+  for (const node of array.children ?? []) {
     const { after, end } = readAfter(text, node)
-    pieces.push({ before: text.slice(position, node.offset), node, after })
+    pieces.push({ before: text.slice(position, node.offset), after })
     position = end
   }
   const rest = text.slice(position, contentEnd)
 
-  const kept = pieces.flatMap(({ before, after }, index) => {
-    const value = replacements[index]
-    return value === null || value === undefined ? [] : [{ before, value, after }]
-  })
-  const all = [...kept, ...added.map((value) => ({ before: `${eol}    `, value, after: '' }))]
-  const content = all
-    .map(({ before, value, after }, index) => {
-      const comma = index < all.length - 1 ? ',' : ''
-      return `${before}${value}${comma}${after}`
-    })
-    .join('')
-  const needsLineBreak = added.length > 0 && !/^\s*?\n/.test(rest)
+  let content = ''
+  let previousAfter = ''
+  for (const [index, { source, value }] of items.entries()) {
+    const { before, after } = (source === null ? undefined : pieces[source]) ?? {
+      before: `${eol}    `,
+      after: '',
+    }
+    // A moved element must not end up inside of the line comment in front of it.
+    const separator = hasLineComment(previousAfter) && !startsWithLineBreak(before) ? eol : ''
+    const comma = index < items.length - 1 ? ',' : ''
+    content += `${separator}${before}${value}${comma}${after}`
+    previousAfter = after
+  }
+  const endsWithNewElement = items.at(-1)?.source === null
+  const needsLineBreak =
+    (endsWithNewElement || hasLineComment(previousAfter)) && !startsWithLineBreak(rest)
   return {
     offset: contentStart,
     length: contentEnd - contentStart,

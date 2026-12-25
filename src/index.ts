@@ -1,3 +1,4 @@
+export type { ActivityEntry, ActivityOptions } from './activity'
 export type { Attribution, InviteCandidate } from './attribution'
 export type { AttributionSummary, GuildDiagnosis, TrackerDiagnosis } from './diagnosis'
 export {
@@ -14,6 +15,7 @@ export {
   UnsupportedVersionError,
 } from './errors'
 export { type GuildSyncResult, InviteEvents, type TrackerEventMap } from './events'
+export type { InviteLabel } from './labels'
 export type {
   GuildOverrides,
   GuildSettings,
@@ -43,6 +45,9 @@ export type {
 export type { InviteStore, RewriteRecords, StoreCapabilities, StoreSlice } from './store'
 export {
   type CapabilitiesOf,
+  type ExportedData,
+  type ImportOptions,
+  type ImportResult,
   InviteTracker,
   type LeaderboardOptions,
   type StatsFilterFor,

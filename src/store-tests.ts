@@ -177,6 +177,13 @@ export const createStoreTests = (
       deepStrictEqual(await loadIds(store, '1'), ['b', 'c', 'd'])
     }),
 
+    testStore('keeps the order that a rewrite returns', async (store) => {
+      await store.append([bonus('a'), bonus('other', '2'), bonus('b')])
+      await store.rewrite('1', ([a, b]) => (a && b ? [bonus('new'), b, bonus('newer'), a] : []))
+      deepStrictEqual(await loadIds(store, '1'), ['new', 'b', 'newer', 'a'])
+      deepStrictEqual(await loadIds(store, '2'), ['other'])
+    }),
+
     testStore('forgets a guild whose records were all removed', async (store) => {
       await store.append([bonus('a', '1'), bonus('b', '2')])
       await store.rewrite('1', () => [])

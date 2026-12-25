@@ -89,17 +89,20 @@ export const createJsoncCodec = (template: boolean): SnapshotCodec => ({
   serialize: (records, current) => {
     const text = current ?? (template ? TEMPLATE : PLAIN)
     const events = findEvents(parseDocument(text))
-    const remaining = new Map(records.map((record) => [record.id, record]))
-    const replacements = (events.children ?? []).map((node) => {
+    const nodes = events.children ?? []
+    const sourceById = new Map<unknown, number>()
+    for (const [index, node] of nodes.entries()) {
       const idNode = findNodeAtLocation(node, ['id'])
       const id: unknown = idNode && getNodeValue(idNode)
-      const record = typeof id === 'string' ? remaining.get(id) : undefined
-      if (!record) return null
-      remaining.delete(record.id)
-      return updateEvent(text, node, record)
+      // Only the first event of an ID counts when somebody copied one.
+      if (!sourceById.has(id)) sourceById.set(id, index)
+    }
+    const items = records.map((record) => {
+      const source = sourceById.get(record.id) ?? null
+      const node = source === null ? undefined : nodes[source]
+      return { source, value: node ? updateEvent(text, node, record) : JSON.stringify(record) }
     })
-    const added = Array.from(remaining.values(), (record) => JSON.stringify(record))
-    return applyEdits(text, [editJsoncArray(text, events, replacements, added)])
+    return applyEdits(text, [editJsoncArray(text, events, items)])
   },
 })
 
