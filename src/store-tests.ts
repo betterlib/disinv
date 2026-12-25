@@ -153,12 +153,6 @@ export const createStoreTests = (
       deepStrictEqual(await loadIds(store, '1'), ['a', 'b'])
     }),
 
-    testStore('keeps the order of appends that were not awaited', async (store) => {
-      const ids = Array.from({ length: 20 }, (_, index) => `r${index}`)
-      await Promise.all(ids.map((id) => store.append([bonus(id)])))
-      deepStrictEqual(await loadIds(store, '1'), ids)
-    }),
-
     testStore('rewrites one guild and invalidates its cursors', async (store) => {
       await store.append([bonus('a'), bonus('b'), bonus('other', '2'), bonus('c')])
       const { cursor } = await store.load('1', null)

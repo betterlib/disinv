@@ -48,6 +48,14 @@ const STORES: Record<string, () => InviteStore> = {
 
 describe.each(Object.entries(STORES))('%s', (_, open) => {
   for (const { name, run } of createStoreTests(() => ({ open }))) it(name, run)
+
+  it('keeps the order of appends that were not awaited', async () => {
+    const store = open()
+    const ids = Array.from({ length: 20 }, (_, index) => `r${index}`)
+    await Promise.all(ids.map((id) => store.append([bonus(id)])))
+    expect(await idsIn(store)).toEqual(ids)
+    await store.close()
+  })
 })
 
 const bonus = (id: string, guildId = '1'): InviteEventRecord => ({

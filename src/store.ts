@@ -25,6 +25,7 @@ export type RewriteRecords = (records: readonly InviteEventRecord[]) => readonly
 
 /**
  * Where the event log is kept. `createStoreTests` from `disinv/testing` checks an implementation.
+ * `InviteTracker` calls one method at a time and waits for it.
  *
  * @example
  * const store: InviteStore = {

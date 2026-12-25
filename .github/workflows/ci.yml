@@ -35,28 +35,41 @@ jobs:
           PACKAGE_MANAGER: ${{ steps.install.outputs.manager }}
         run: '"$PACKAGE_MANAGER" run test:template'
       - if: matrix.node-version == 24
+        env:
+          PACKAGE_MANAGER: ${{ steps.install.outputs.manager }}
+        run: '"$PACKAGE_MANAGER" run check:package'
+      - if: matrix.node-version == 24
+        run: npm pack
+      - if: matrix.node-version == 24
         uses: actions/upload-artifact@v7
         with:
-          name: dist
-          path: dist
+          name: package
+          path: '*.tgz'
           if-no-files-found: error
 
-  node20-smoke:
+  smoke:
     # The library supports Node 20, but the dev tooling does not run there.
-    # Build on Node 24 and smoke-test the output on Node 20.
+    # Install the package that was built on Node 24 and try every entry point.
     needs: test
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [20, 22, 24]
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: ${{ matrix.node-version }}
           package-manager-cache: false
       - uses: actions/download-artifact@v8
         with:
-          name: dist
-          path: dist
-      - run: node -e "import('./dist/index.mjs').then(() => console.log('esm ok'))"
-      - run: node -e "require('./dist/index.cjs'); console.log('cjs ok')"
+          name: package
+          path: consumer
+      - working-directory: consumer
+        run: |
+          cp ../scripts/smoke-test.mjs .
+          npm install ./*.tgz
+          node smoke-test.mjs

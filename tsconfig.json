@@ -12,7 +12,12 @@
     "noEmit": true,
     "declaration": true,
     "isolatedModules": true,
-    "resolveJsonModule": true
+    "resolveJsonModule": true,
+    "paths": {
+      "disinv": ["./src/index.ts"],
+      "disinv/*": ["./src/*.ts"]
+    }
   },
-  "include": ["src", "tsdown.config.ts", "vitest.config.ts"]
+  "include": ["src", "examples", "tsdown.config.ts", "vitest.config.ts"],
+  "exclude": ["examples/custom-stores"]
 }
