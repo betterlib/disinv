@@ -67,9 +67,10 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: package
-          path: consumer
-      - working-directory: consumer
+          # Outside of the repository, or npm would install into the repository itself.
+          path: ${{ runner.temp }}/consumer
+      - working-directory: ${{ runner.temp }}/consumer
         run: |
-          cp ../scripts/smoke-test.mjs .
+          cp "$GITHUB_WORKSPACE/scripts/smoke-test.mjs" .
           npm install ./*.tgz
           node smoke-test.mjs
