@@ -58,4 +58,4 @@ To resume after the tag was pushed, dispatch the workflow with the latest tag as
 
 ## License
 
-By contributing, you agree that your contributions are licensed under the [MIT OR Apache-2.0 License](./LICENSE).
+By contributing, you agree that your contributions are licensed under the [MIT](./LICENSE-MIT) OR [Apache-2.0](./LICENSE-APACHE) license.
