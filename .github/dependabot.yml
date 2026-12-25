@@ -6,9 +6,9 @@ updates:
       interval: weekly
     ignore:
       - dependency-name: typescript
-        versions: [">=7.0.0-0"]
+        versions: [">=8.0.0-0"]
       - dependency-name: "@types/node"
-        versions: [">=23.0.0-0"]
+        versions: [">=21.0.0-0"]
     groups:
       npm:
         patterns: ["*"]
