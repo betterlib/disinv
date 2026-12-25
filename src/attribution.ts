@@ -109,7 +109,7 @@ export const attributeJoins = (
     uses,
   })
 
-  const live = deltas.map(toSource)
+  const live = mergeByCode(deltas.map(toSource))
   const needsMore = countUnexplainedJoins(joins, deltas) > 0
   const deleted = needsMore ? exhausted.map(toSource) : []
   const vanitySources: readonly Source[] =

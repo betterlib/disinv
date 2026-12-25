@@ -1,3 +1,4 @@
+import type { Attribution } from './attribution'
 import type {
   BonusRecord,
   CreditRecord,
@@ -197,10 +198,9 @@ const tallyBy = (
     const key = keyOf(join.record)
     if (key === null || !isIncluded(join) || !isCounted(join, rules)) continue
     const tally = tallyOf(key)
-    if (join.classification === 'fake') tally.fake += 1
-    else if (join.left) tally.left += 1
-    else {
-      tally.regular += 1
+    const status = statusOf(join)
+    tally[status] += 1
+    if (status === 'regular') {
       tally.lastGainAt = Math.max(tally.lastGainAt, join.record.createdAt)
     }
   }
@@ -251,6 +251,8 @@ const tallyInviters = (
   return tallies
 }
 
+export const EMPTY_STATS = toStats(createTally())
+
 /** Statistics of one inviter. */
 export const deriveStats = (
   records: Iterable<InviteEventRecord>,
@@ -258,6 +260,70 @@ export const deriveStats = (
   rules: CountingRules,
   filter: StatsFilter = {},
 ) => toStats(tallyInviters(records, rules, filter).get(userId) ?? createTally())
+
+/** The most recent join of a member. */
+export type LatestJoin = {
+  readonly joinId: string
+  /** Epoch milliseconds. */
+  readonly joinedAt: number
+  readonly left: boolean
+  readonly classification: JoinClassification
+  readonly invite: Attribution
+}
+
+export const deriveLatestJoin = (
+  records: Iterable<InviteEventRecord>,
+  userId: string,
+): LatestJoin | null => {
+  const join = replay(records).joins.findLast(({ record }) => record.userId === userId)
+  if (!join) return null
+  const { id, createdAt, attribution, inviterId, inviteCode, label, candidates } = join.record
+  return {
+    joinId: id,
+    joinedAt: createdAt,
+    left: join.left,
+    classification: join.classification,
+    invite: { type: attribution, inviterId, code: inviteCode, label, candidates },
+  }
+}
+
+export type InvitedMember = {
+  readonly userId: string
+  /** Epoch milliseconds. */
+  readonly joinedAt: number
+  readonly status: 'regular' | 'left' | 'fake'
+  /** `null` when the member used one of several invites of this inviter. */
+  readonly inviteCode: string | null
+}
+
+const statusOf = ({ classification, left }: JoinState) => {
+  if (classification === 'fake') return 'fake'
+  return left ? 'left' : 'regular'
+}
+
+/** The joins behind `regular`, `left` and `fake` of one inviter, oldest first. */
+export const deriveInvitedMembers = (
+  records: Iterable<InviteEventRecord>,
+  inviterId: string,
+  rules: CountingRules,
+) => {
+  const { joins, isReset } = replay(records)
+  return joins
+    .filter(
+      (join) =>
+        join.record.inviterId === inviterId &&
+        !isReset(join.order, inviterId) &&
+        isCounted(join, rules),
+    )
+    .map(
+      (join): InvitedMember => ({
+        userId: join.record.userId,
+        joinedAt: join.record.createdAt,
+        status: statusOf(join),
+        inviteCode: join.record.inviteCode,
+      }),
+    )
+}
 
 /**
  * Inviters by `total`, highest first.

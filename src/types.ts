@@ -1,4 +1,17 @@
-type SnowflakeMap<Value> = ReadonlyMap<string, Value>
+import type { BotAddEntry } from './audit-log'
+
+// Guilds and members need separate cache types. With one shared type nested in itself,
+// TypeScript stops early and infers MemberLike instead of the GuildMember of the client.
+type GuildCacheLike<Guild> = {
+  get(id: string): Guild | undefined
+  keys(): Iterable<string>
+}
+type MemberCacheLike<Member> = {
+  get(id: string): Member | undefined
+}
+
+// biome-ignore lint/suspicious/noExplicitAny: discord.js listeners are typed per event, and only any fits them all.
+type ClientListener = (...args: any[]) => void
 
 /** The parts of a discord.js `User` that disinv reads. */
 export type UserLike = {
@@ -43,17 +56,25 @@ export type GuildLike<Member extends MemberLike = MemberLike> = {
   readonly vanityURLCode: string | null
   readonly me?: OwnMemberLike | null
   readonly members: {
-    readonly cache: SnowflakeMap<Member>
+    readonly cache: MemberCacheLike<Member>
     readonly me?: OwnMemberLike | null
   }
   readonly invites: {
     fetch(options: { cache: boolean }): Promise<ReadonlyMap<string, InviteLike>>
   }
   fetchVanityData(): Promise<VanityLike>
+  /** `28` is the audit log action for adding a bot. */
+  fetchAuditLogs(options: {
+    type: 28
+    limit: number
+  }): Promise<{ readonly entries: ReadonlyMap<string, BotAddEntry> }>
 }
 
 /** The parts of a discord.js `Client` that disinv reads. */
 export type ClientLike<Member extends MemberLike = MemberLike> = {
-  readonly guilds: { readonly cache: SnowflakeMap<GuildLike<Member>> }
+  readonly guilds: { readonly cache: GuildCacheLike<GuildLike<Member>> }
+  readonly options: { readonly intents: unknown; readonly partials?: readonly unknown[] }
   isReady(): boolean
+  on(event: string, listener: ClientListener): unknown
+  off(event: string, listener: ClientListener): unknown
 }
