@@ -3,11 +3,15 @@ export type { AttributionSummary, GuildDiagnosis, TrackerDiagnosis } from './dia
 export {
   DiscordRequestError,
   DisinvError,
+  InvalidRecordError,
   StorageDisabledError,
   StoreError,
+  StoreLockedError,
   TrackerDestroyedError,
   UnknownGuildError,
   UnsupportedByStoreError,
+  UnsupportedRuntimeError,
+  UnsupportedVersionError,
 } from './errors'
 export { type GuildSyncResult, InviteEvents, type TrackerEventMap } from './events'
 export type {
@@ -36,7 +40,7 @@ export type {
   LeaderboardEntry,
   StatsFilter,
 } from './stats'
-export type { InviteStore, StoreCapabilities, StoreSlice } from './store'
+export type { InviteStore, RewriteRecords, StoreCapabilities, StoreSlice } from './store'
 export {
   type CapabilitiesOf,
   InviteTracker,

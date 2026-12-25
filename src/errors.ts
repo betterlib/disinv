@@ -23,3 +23,15 @@ export class DiscordRequestError extends DisinvError {}
 
 /** The store failed to read or write. The original error is in `cause`. */
 export class StoreError extends DisinvError {}
+
+/** Stored data does not have the expected form. The message names the place. */
+export class InvalidRecordError extends DisinvError {}
+
+/** Another process, or another store in this process, is using the file. */
+export class StoreLockedError extends DisinvError {}
+
+/** The data was written by a newer version of disinv. */
+export class UnsupportedVersionError extends DisinvError {}
+
+/** The running Node.js version has no usable `node:sqlite`. */
+export class UnsupportedRuntimeError extends DisinvError {}

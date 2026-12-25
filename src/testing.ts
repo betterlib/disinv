@@ -2,6 +2,8 @@ import { EventEmitter } from 'node:events'
 import type { BotAddEntry } from './audit-log'
 import type { GuildLike, InviteLike, MemberLike, OwnMemberLike } from './types'
 
+export { createStoreTests, type StoreTest, type StoreTestStorage } from './store-tests'
+
 /** Which discord.js version a fake client imitates. */
 export type FakeClientShape = 'v13' | 'v14'
 

@@ -115,6 +115,9 @@ export class InviteTracker<
    *
    * It does not wait for the client, so awaiting it before the login is safe.
    * `clientReady` fires once all guilds have been synced.
+   *
+   * Rejects when the store cannot be opened. The tracker still listens in that case,
+   * and keeps trying to write what it records.
    */
   async start() {
     this.#assertUsable()
@@ -149,6 +152,7 @@ export class InviteTracker<
     this.#listen('clientReady', checkSoon)
     this.#listen('shardReady', checkSoon)
     this.#startInitialSync()
+    await this.#log?.open()
   }
 
   /**

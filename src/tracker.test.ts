@@ -554,6 +554,42 @@ describe('syncing', () => {
   })
 })
 
+describe('opening and delayed writes', () => {
+  it('rejects start when the store cannot be opened, but keeps listening', async () => {
+    const fake = createFakeClient({ shape: 'v14' })
+    const cause = new Error('locked')
+    const store: InviteStore = { ...memoryStore(), open: () => Promise.reject(cause) }
+    const tracker = new InviteTracker(fake.client, { storage: store })
+    await expect(tracker.start()).rejects.toMatchObject({ name: 'StoreError', cause })
+    expect(fake.client.listenerCount('guildMemberAdd')).toBe(1)
+  })
+
+  it('collects writes for writeDelayMs and includes them in statistics meanwhile', async () => {
+    const store = { ...memoryStore(), writeDelayMs: 1000 }
+    const append = vi.spyOn(store, 'append')
+    const { guild, tracker, joins } = await setUp({ storage: store })
+    guild.join(ANN, { code: 'a' })
+    await settle()
+    guild.join(BEN, { code: 'a' })
+    await settle()
+    expect(joins).toHaveLength(2)
+    expect(append).not.toHaveBeenCalled()
+    expect((await tracker.fetchStats('1', INVITER)).regular).toBe(2)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(append).toHaveBeenCalledOnce()
+    expect((await tracker.fetchStats('1', INVITER)).regular).toBe(2)
+  })
+
+  it('writes collected records on destroy', async () => {
+    const store = { ...memoryStore(), writeDelayMs: 1000 }
+    const { tracker } = await setUp({ storage: store })
+    await tracker.addBonus('1', INVITER, 1)
+    await tracker.destroy()
+    expect((await store.load('1', null)).records).toHaveLength(1)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
 describe('lifecycle', () => {
   it('starts and stops only once, and records waiting members before it stops', async () => {
     const store = memoryStore()
@@ -599,17 +635,10 @@ describe('storage: false', () => {
 
 describe('store capabilities', () => {
   const withoutPeriods = () => {
-    const { load, append, close } = memoryStore()
+    const store = memoryStore()
     return {
-      capabilities: {
-        persistent: false,
-        multiProcess: false,
-        appendOnly: true,
-        periodQuery: false,
-      },
-      load,
-      append,
-      close,
+      ...store,
+      capabilities: { ...store.capabilities, periodQuery: false },
     } as const satisfies InviteStore
   }
 

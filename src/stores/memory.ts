@@ -1,5 +1,5 @@
-import type { InviteEventRecord } from '../records'
 import type { InviteStore } from '../store'
+import { createRecordIndex, rewriteGuildRecords } from './shared/record-index'
 
 /**
  * Keeps the event log in memory. This is the default store, and everything is lost on restart.
@@ -8,8 +8,7 @@ import type { InviteStore } from '../store'
  * new InviteTracker(client, { storage: memoryStore() })
  */
 export const memoryStore = () => {
-  const recordsByGuild = new Map<string, InviteEventRecord[]>()
-  const knownIds = new Set<string>()
+  let index = createRecordIndex([])
 
   return {
     capabilities: {
@@ -18,23 +17,12 @@ export const memoryStore = () => {
       appendOnly: true,
       periodQuery: true,
     },
-    load: async (guildId, cursor) => {
-      const records = recordsByGuild.get(guildId) ?? []
-      return {
-        records: records.slice(Number(cursor ?? 0)),
-        cursor: String(records.length),
-        complete: cursor === null,
-      }
+    load: async (guildId, cursor) => index.load(guildId, cursor),
+    append: async (records) => index.add(records),
+    rewrite: async (guildId, transform) => {
+      index = createRecordIndex(rewriteGuildRecords(index.all, guildId, transform))
     },
-    append: async (records) => {
-      for (const record of records) {
-        if (knownIds.has(record.id)) continue
-        knownIds.add(record.id)
-        const known = recordsByGuild.get(record.guildId)
-        if (known) known.push(record)
-        else recordsByGuild.set(record.guildId, [record])
-      }
-    },
+    guildIds: async () => index.guildIds(),
     close: async () => {},
   } as const satisfies InviteStore
 }

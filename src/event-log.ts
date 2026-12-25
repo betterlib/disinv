@@ -12,7 +12,9 @@ type LoadedLog = { readonly records: InviteEventRecord[]; readonly cursor: strin
 export const createEventLog = (store: InviteStore, reportError: (error: StoreError) => void) => {
   const enqueue = createSerialQueue()
   const loadedByGuild = new Map<string, LoadedLog>()
+  const { writeDelayMs = 0 } = store
   let unsaved: readonly InviteEventRecord[] = []
+  let timer: NodeJS.Timeout | undefined
 
   const save = async () => {
     if (unsaved.length === 0) return
@@ -40,10 +42,26 @@ export const createEventLog = (store: InviteStore, reportError: (error: StoreErr
   }
 
   return {
-    /** Never rejects for a failed write: the records stay readable and are retried. */
-    append: (records: readonly InviteEventRecord[]) => {
+    open: () =>
+      enqueue(async () => {
+        try {
+          await store.open?.()
+        } catch (cause) {
+          throw new StoreError('Could not open the store.', { cause })
+        }
+      }),
+
+    /**
+     * Resolves once the records are written, or at once when the store collects writes.
+     * Never rejects for a failed write: the records stay readable and are retried.
+     */
+    append: async (records: readonly InviteEventRecord[]) => {
       unsaved = [...unsaved, ...records]
-      return enqueue(saveOrReport)
+      if (writeDelayMs === 0) return enqueue(saveOrReport)
+      timer ??= setTimeout(() => {
+        timer = undefined
+        void enqueue(saveOrReport)
+      }, writeDelayMs)
     },
 
     /** All records of a guild, including those that could not be written yet. */
@@ -64,8 +82,9 @@ export const createEventLog = (store: InviteStore, reportError: (error: StoreErr
     },
 
     /** Rejects when records are still unsaved, because they would be lost. */
-    close: () =>
-      enqueue(async () => {
+    close: () => {
+      clearTimeout(timer)
+      return enqueue(async () => {
         try {
           await save()
         } catch (cause) {
@@ -73,7 +92,8 @@ export const createEventLog = (store: InviteStore, reportError: (error: StoreErr
         } finally {
           await store.close()
         }
-      }),
+      })
+    },
   }
 }
 
