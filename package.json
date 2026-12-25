@@ -125,6 +125,17 @@
     "release:version": "node scripts/release/next-version.js",
     "check:package": "publint --strict && attw --pack ."
   },
+  "peerDependencies": {
+    "discord.js": "^13 || ^14"
+  },
+  "peerDependenciesMeta": {
+    "discord.js": {
+      "optional": true
+    }
+  },
+  "dependencies": {
+    "jsonc-parser": "^3.3.1"
+  },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.6",
     "@biomejs/biome": "^2.6.8",
@@ -141,17 +152,6 @@
   "sideEffects": false,
   "bin": {
     "disinv": "./dist/cli.mjs"
-  },
-  "dependencies": {
-    "jsonc-parser": "^3.3.1"
-  },
-  "peerDependencies": {
-    "discord.js": "^13 || ^14"
-  },
-  "peerDependenciesMeta": {
-    "discord.js": {
-      "optional": true
-    }
   },
   "overrides": {
     "vitest": {

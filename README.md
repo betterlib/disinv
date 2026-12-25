@@ -16,9 +16,6 @@ disinv tells your bot which invite a new member used and who created it, and kee
 - **Statistics.** Leaderboards, bonuses, milestones, campaign labels, and joins per day or week.
 - **Light.** The only runtime dependency is `jsonc-parser`, and it is only loaded by the JSONC store and the CLI.
 
-> [!NOTE]
-> disinv has not been released yet. npm only has a placeholder.
-
 ## Install
 
 ```sh
